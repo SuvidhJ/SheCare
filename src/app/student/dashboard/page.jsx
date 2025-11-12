@@ -158,7 +158,6 @@ function StudentDashboardInner() {
     room: "",
     block: "",
     floor: "",
-    course: "",
     year: "",
     avatar: "/avatars/student.svg",
   });
@@ -173,24 +172,39 @@ function StudentDashboardInner() {
     autoSaveInterval: 3000,
   });
 
-  // TODO: API - Fetch student profile from backend
+  // Fetch student profile with endpoint fallbacks
   useEffect(() => {
     const token = getToken();
     if (!token) return;
-    // api("/profile", { method: "GET" }, token)
-    //   .then((data) => {
-    //     setStudentInfo({
-    //       name: data.name || "Student",
-    //       id: data.id || data.student_id || "",
-    //       room: data.room || data.room_no || "",
-    //       block: data.block || "",
-    //       floor: data.floor || "",
-    //       course: data.course || "",
-    //       year: data.year || "",
-    //       avatar: data.avatar || "/avatars/student.svg",
-    //     });
-    //   })
-    //   .catch(() => {});
+    import("@/lib/utils")
+      .then(({ getStudentProfile }) => getStudentProfile(token))
+      .then((data) => {
+        const roomNo = data.roomNo || data.room_no || data.room || "";
+        let block = "";
+        let floor = "";
+        if (roomNo) {
+          block = roomNo.charAt(0).toUpperCase();
+          const digits = roomNo.replace(/\D/g, "");
+          if (digits.length > 2) floor = digits.slice(0, -2);
+        }
+        setStudentInfo({
+          name: data.name || data.user?.name || "Student",
+          id:
+            data.studentId ||
+            data.student_id ||
+            data.id ||
+            data.studentIdentifier ||
+            "",
+          room: roomNo,
+          block,
+          floor,
+          year: data.year || "",
+          avatar: data.avatar || "/avatars/student.svg",
+        });
+      })
+      .catch((err) => {
+        console.error("Failed to load student profile (all fallbacks):", err);
+      });
   }, []);
 
   const logout = async () => {
@@ -327,17 +341,17 @@ function StudentDashboardInner() {
     }
 
     // Validate file size (max 5MB)
-    const maxSize = 5 * 1024 * 1024; // 5MB in bytes
+    const maxSize = 5 * 1024 * 1024;
     if (file.size > maxSize) {
       toast.error("File size must be less than 5MB");
       e.target.value = "";
       return;
     }
 
-    // Validate file type
-    const allowedTypes = ["image/jpeg"]; // JPEG only per API
+    // Validate file type - JPEG/JPG only
+    const allowedTypes = ["image/jpeg", "image/jpg"];
     if (!allowedTypes.includes(file.type)) {
-      toast.error("Only JPEG (.jpg, .jpeg) files are allowed");
+      toast.error("Only JPEG/JPG files are allowed");
       e.target.value = "";
       return;
     }
@@ -361,15 +375,10 @@ function StudentDashboardInner() {
       return;
     }
 
-    // Validate file type - PDF or images
-    const allowedTypes = [
-      "image/jpeg",
-      "image/jpg",
-      "image/png",
-      "application/pdf",
-    ];
+    // Validate file type - JPEG/JPG only
+    const allowedTypes = ["image/jpeg", "image/jpg"];
     if (!allowedTypes.includes(file.type)) {
-      toast.error("Only JPG, PNG, and PDF files are allowed");
+      toast.error("Only JPEG/JPG files are allowed");
       e.target.value = "";
       return;
     }
@@ -404,26 +413,25 @@ function StudentDashboardInner() {
     setApologyErrors({});
 
     try {
+      // Build multipart/form-data (same as complaints)
+      const fd = new FormData();
+      fd.append("type", newApology.type);
+      fd.append("message", newApology.message);
+      if (newApology.description) {
+        fd.append("description", newApology.description);
+      }
+      if (selectedApologyFile) {
+        fd.append("attachments", selectedApologyFile);
+      }
+
       await api(
         "/student/apologies",
         {
           method: "POST",
-          body: JSON.stringify({
-            type: newApology.type,
-            message: newApology.message,
-            description: newApology.description || undefined,
-          }),
+          body: fd,
         },
         token
       );
-
-      if (selectedApologyFile) {
-        console.log(
-          "TODO: Upload apology file to backend:",
-          selectedApologyFile.name
-        );
-        // TODO: Implement file upload endpoint when available
-      }
 
       toast.success("Apology letter submitted successfully");
       setNewApologyOpen(false);
@@ -951,7 +959,7 @@ function StudentDashboardInner() {
                               <Input
                                 id="attachments"
                                 type="file"
-                                accept="image/jpeg"
+                                accept="image/jpeg,image/jpg"
                                 onChange={handleFileChange}
                                 aria-label="Upload attachment"
                               />
@@ -1149,7 +1157,7 @@ function StudentDashboardInner() {
                               <Input
                                 id="apology-attachment"
                                 type="file"
-                                accept="image/jpeg,image/jpg,image/png,application/pdf"
+                                accept="image/jpeg,image/jpg"
                                 onChange={handleApologyFileChange}
                                 aria-label="Upload apology document"
                                 className={

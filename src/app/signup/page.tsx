@@ -115,6 +115,8 @@ function SignupContent() {
       }
       if (!hostel.trim()) {
         fieldErrors.hostel = "Hostel is required";
+      } else if (!/^[A-Z]$/.test(hostel.trim())) {
+        fieldErrors.hostel = "Hostel must be a single letter (A-Z)";
       }
       if (!roomNo.trim()) {
         fieldErrors.roomNo = "Room number is required";
@@ -464,11 +466,17 @@ function SignupContent() {
                         </Label>
                         <Input
                           id="hostel"
-                          placeholder="e.g., Redwood"
+                          placeholder="e.g., A"
                           value={hostel}
-                          onChange={(e) => setHostel(e.target.value)}
+                          onChange={(e) =>
+                            setHostel(e.target.value.toUpperCase())
+                          }
                           className="h-11"
+                          maxLength={1}
                         />
+                        <p className="text-xs text-muted-foreground">
+                          Single letter only (A-Z)
+                        </p>
                         {errors.hostel && (
                           <p className="text-xs text-red-600">
                             {errors.hostel}

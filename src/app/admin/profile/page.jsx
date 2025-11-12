@@ -32,19 +32,21 @@ function AdminProfileInner() {
     avatar: "/avatars/warden.svg",
   });
 
-  // TODO: API - Fetch admin profile from backend
+  // Fetch admin profile from backend
   useEffect(() => {
     if (!token) return;
-    // api("/profile", { method: "GET" }, token)
-    //   .then((data) => {
-    //     setAdminInfo({
-    //       name: data.name || "Admin",
-    //       roleTitle: data.role_title || data.roleTitle || "Warden",
-    //       email: data.email || "",
-    //       avatar: data.avatar || "/avatars/warden.svg",
-    //     });
-    //   })
-    //   .catch(() => {});
+    api("/profile", { method: "GET" }, token)
+      .then((data) => {
+        setAdminInfo({
+          name: data.name || "Admin",
+          roleTitle: data.role_title || data.roleTitle || data.role || "Warden",
+          email: data.email || "",
+          avatar: data.avatar || "/avatars/warden.svg",
+        });
+      })
+      .catch(() => {
+        // If profile fetch fails, keep default values
+      });
   }, [token]);
 
   const logout = async () => {

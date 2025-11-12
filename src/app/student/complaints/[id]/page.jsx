@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { api } from "@/lib/api";
+import { resolveAttachmentUrl, downloadBlobUrl } from "@/lib/utils";
 import { getToken } from "@/lib/auth";
 import { toast } from "sonner";
 import RequireAuth from "@/components/guard/RequireAuth";
@@ -111,15 +112,10 @@ export default function StudentComplaintDetail({ params }) {
       return;
     }
 
-    // Validate file type - PDF or images
-    const allowedTypes = [
-      "image/jpeg",
-      "image/jpg",
-      "image/png",
-      "application/pdf",
-    ];
+    // Validate file type - JPEG/JPG only
+    const allowedTypes = ["image/jpeg", "image/jpg"];
     if (!allowedTypes.includes(file.type)) {
-      toast.error("Only JPG, PNG, and PDF files are allowed");
+      toast.error("Only JPEG/JPG files are allowed");
       e.target.value = "";
       return;
     }
@@ -447,38 +443,89 @@ export default function StudentComplaintDetail({ params }) {
                     Attachments ({complaint.attachments.length})
                   </h3>
                   <div className="space-y-2">
-                    {complaint.attachments.map((attachment, index) => (
-                      <div
-                        key={attachment.id || `attachment-${index}`}
-                        className="flex items-center gap-3 p-3 rounded-lg border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 hover:border-indigo-300 dark:hover:border-indigo-700 transition-all hover:shadow-md"
-                      >
-                        <div className="h-10 w-10 rounded-lg bg-indigo-100 dark:bg-indigo-900 flex items-center justify-center flex-shrink-0">
-                          <Paperclip className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-foreground truncate">
-                            {attachment.name}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {attachment.size}
-                          </p>
-                        </div>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="border-indigo-200 hover:bg-indigo-50 dark:border-indigo-800 dark:hover:bg-indigo-950"
-                          onClick={() => {
-                            if (attachment?.url) {
-                              window.open(attachment.url, "_blank");
-                            } else {
-                              toast.error("No attachment URL available");
-                            }
-                          }}
+                    {complaint.attachments.map((attachment, index) => {
+                      // Prefer Cloudinary URL (fileurl) over local path
+                      const secureUrl = resolveAttachmentUrl(
+                        attachment.fileurl || attachment.fileUrl,
+                        attachment.filePath || attachment.path
+                      );
+                      const isImage = (
+                        attachment.filename ||
+                        attachment.name ||
+                        ""
+                      ).match(/\.(jpe?g|png|gif|webp)$/i);
+
+                      return (
+                        <div
+                          key={attachment.id || `attachment-${index}`}
+                          className="flex flex-col gap-3 p-3 rounded-lg border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 hover:border-indigo-300 dark:hover:border-indigo-700 transition-all hover:shadow-md"
                         >
-                          View
-                        </Button>
-                      </div>
-                    ))}
+                          <div className="flex items-center gap-3">
+                            <div className="h-10 w-10 rounded-lg bg-indigo-100 dark:bg-indigo-900 flex items-center justify-center flex-shrink-0">
+                              <Paperclip className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm font-medium text-foreground truncate">
+                                {attachment.filename ||
+                                  attachment.name ||
+                                  "Attachment"}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {attachment.size || "Unknown size"}
+                              </p>
+                            </div>
+                            <div className="flex gap-2">
+                              {secureUrl && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="border-indigo-200 hover:bg-indigo-50 dark:border-indigo-800 dark:hover:bg-indigo-950"
+                                  onClick={() =>
+                                    window.open(secureUrl, "_blank")
+                                  }
+                                >
+                                  Open
+                                </Button>
+                              )}
+                              {secureUrl && (
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={async () => {
+                                    try {
+                                      await downloadBlobUrl(
+                                        secureUrl,
+                                        attachment.filename || attachment.name
+                                      );
+                                      toast.success("Downloaded");
+                                    } catch (err) {
+                                      toast.error(
+                                        err?.message || "Download failed"
+                                      );
+                                    }
+                                  }}
+                                >
+                                  Download
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                          {secureUrl && isImage && (
+                            <div className="relative w-full border-2 border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden bg-background">
+                              <img
+                                src={secureUrl}
+                                alt={
+                                  attachment.filename ||
+                                  attachment.name ||
+                                  "Image"
+                                }
+                                className="w-full max-h-96 object-contain"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -777,7 +824,7 @@ export default function StudentComplaintDetail({ params }) {
                     <input
                       id="student-attach-input"
                       type="file"
-                      accept="image/jpeg,image/jpg,image/png,application/pdf"
+                      accept="image/jpeg,image/jpg"
                       className="hidden"
                       onChange={handleFileChange}
                     />

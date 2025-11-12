@@ -78,12 +78,9 @@ export function useFormDraft<
     setLastSaved(new Date());
     setIsDirty(false);
 
-    if (showToasts) {
-      toast.success("Draft saved", {
-        description: "Your progress has been saved",
-      });
-    }
-  }, [formData, formId, draftKey, savedDrafts, setSavedDrafts, showToasts]);
+    // Silent auto-save - no toast notification
+    // Only show toast on manual save if showToasts is explicitly true
+  }, [formData, formId, draftKey, savedDrafts, setSavedDrafts]);
 
   const clearDraft = useCallback(() => {
     const updatedDrafts = { ...savedDrafts };

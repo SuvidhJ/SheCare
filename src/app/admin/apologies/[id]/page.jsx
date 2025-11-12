@@ -14,6 +14,7 @@ import {
   UserCircle,
   Calendar,
   FileText,
+  Paperclip,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,7 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
+import { resolveAttachmentUrl, downloadBlobUrl } from "@/lib/utils";
 import { getToken } from "@/lib/auth";
 import { toast } from "sonner";
 import RequireAuth from "@/components/guard/RequireAuth";
@@ -263,6 +265,109 @@ export default function ApologyDetailPage({ params }) {
                       <p className="text-gray-700 whitespace-pre-wrap">
                         {apology.description}
                       </p>
+                    </div>
+                  )}
+                  {apology?.attachments && apology.attachments.length > 0 && (
+                    <div className="pt-2">
+                      <h3 className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
+                        <Paperclip className="h-4 w-4 text-indigo-600" />
+                        Attachments ({apology.attachments.length})
+                      </h3>
+                      <div className="space-y-2">
+                        {apology.attachments.map((attachment, index) => {
+                          const url = resolveAttachmentUrl(
+                            attachment.fileurl || attachment.fileUrl,
+                            attachment.filePath ||
+                              attachment.path ||
+                              attachment.url
+                          );
+                          const isImage = (
+                            attachment.filename ||
+                            attachment.name ||
+                            ""
+                          ).match(/\.(jpe?g|png|gif|webp)$/i);
+
+                          return (
+                            <div
+                              key={attachment.id || `attachment-${index}`}
+                              className="flex flex-col gap-3 p-3 rounded-lg border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900"
+                            >
+                              <div className="flex items-center gap-3">
+                                <div className="h-10 w-10 rounded-lg bg-indigo-100 dark:bg-indigo-900 flex items-center justify-center flex-shrink-0">
+                                  <Paperclip className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-sm font-medium text-foreground truncate">
+                                    {attachment.filename ||
+                                      attachment.name ||
+                                      "Attachment"}
+                                  </p>
+                                  {attachment.size && (
+                                    <p className="text-xs text-muted-foreground">
+                                      {attachment.size}
+                                    </p>
+                                  )}
+                                </div>
+                                <div className="flex gap-2">
+                                  {url && (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => window.open(url, "_blank")}
+                                    >
+                                      Open
+                                    </Button>
+                                  )}
+                                  {url && (
+                                    <Button
+                                      variant="secondary"
+                                      size="sm"
+                                      onClick={async () => {
+                                        try {
+                                          await downloadBlobUrl(
+                                            url,
+                                            attachment.filename ||
+                                              attachment.name
+                                          );
+                                          toast.success("Downloaded");
+                                        } catch (err) {
+                                          toast.error(
+                                            err?.message || "Download failed"
+                                          );
+                                        }
+                                      }}
+                                    >
+                                      Download
+                                    </Button>
+                                  )}
+                                  {!url && (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      disabled
+                                    >
+                                      Unavailable
+                                    </Button>
+                                  )}
+                                </div>
+                              </div>
+                              {url && isImage && (
+                                <div className="mt-2 rounded-md overflow-hidden border border-gray-200 dark:border-gray-700">
+                                  <img
+                                    src={url}
+                                    alt={
+                                      attachment.filename ||
+                                      attachment.name ||
+                                      "Image"
+                                    }
+                                    className="w-full max-h-96 object-contain"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                 </CardContent>

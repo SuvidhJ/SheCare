@@ -98,7 +98,7 @@ function StudentComplaintsInner() {
     description: "",
     priority: "",
   });
-  const [selectedFiles, setSelectedFiles] = useState([]);
+  const [selectedFile, setSelectedFile] = useState(null);
   const [complaints, setComplaints] = useState([]);
   const [loading, setLoading] = useState(false);
 
@@ -148,18 +148,17 @@ function StudentComplaintsInner() {
       fd.append("type", form.type);
       fd.append("description", form.description.trim());
       if (form.priority) fd.append("priority", form.priority);
-      if (selectedFiles && selectedFiles.length > 0) {
-        selectedFiles.forEach((file) => {
-          fd.append("attachments[]", file);
-        });
+      if (selectedFile) {
+        // Single JPEG file per requirements
+        fd.append("attachments", selectedFile);
       }
 
       await api("/student/complaints", { method: "POST", body: fd }, token);
 
       toast.success("Complaint submitted successfully");
       setNewOpen(false);
-      setForm({ title: "", type: "", description: "" });
-      setSelectedFiles([]);
+      setForm({ title: "", type: "", description: "", priority: "" });
+      setSelectedFile(null);
       fetchComplaints();
     } catch (e) {
       toast.error(e?.message || "Failed to submit complaint");
@@ -167,37 +166,29 @@ function StudentComplaintsInner() {
   };
 
   const handleFileChange = (e) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length === 0) {
-      setSelectedFiles([]);
+    const file = e.target.files?.[0];
+    if (!file) {
+      setSelectedFile(null);
       return;
     }
 
-    // Validate each file
-    const validFiles = [];
-    const maxSize = 5 * 1024 * 1024; // 5MB
-    const allowedTypes = ["image/jpeg"];
-
-    for (const file of files) {
-      if (file.size > maxSize) {
-        toast.error(`File ${file.name} exceeds 5MB size limit`);
-        continue;
-      }
-      if (!allowedTypes.includes(file.type)) {
-        toast.error(`File ${file.name} must be JPEG format`);
-        continue;
-      }
-      validFiles.push(file);
+    // Validate file size (max 5MB)
+    const maxSize = 5 * 1024 * 1024;
+    if (file.size > maxSize) {
+      toast.error("File size must be less than 5MB");
+      e.target.value = "";
+      return;
     }
 
-    setSelectedFiles(validFiles);
-    if (validFiles.length > 0) {
-      toast.success(`${validFiles.length} file(s) selected`);
+    // Validate file type - JPEG/JPG only
+    const allowedTypes = ["image/jpeg", "image/jpg"];
+    if (!allowedTypes.includes(file.type)) {
+      toast.error("Only JPEG/JPG files are allowed");
+      e.target.value = "";
+      return;
     }
-  };
 
-  const handleRemoveFile = (index) => {
-    setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
+    setSelectedFile(file);
   };
 
   const getCategoryIcon = (categoryType) => {
@@ -324,44 +315,44 @@ function StudentComplaintsInner() {
                       <Input
                         id="attachments"
                         type="file"
-                        accept="image/jpeg"
+                        accept="image/jpeg,image/jpg"
                         onChange={handleFileChange}
-                        multiple
                       />
-                      {selectedFiles.length > 0 && (
+                      {selectedFile && (
                         <div className="space-y-2">
-                          {selectedFiles.map((file, index) => (
-                            <div key={index} className="space-y-2">
-                              <div className="flex items-center gap-2 p-2 bg-green-50 border border-green-200 rounded-md">
-                                <Paperclip className="h-4 w-4 text-green-600" />
-                                <span className="text-sm text-green-800 flex-1">
-                                  {file.name} ({(file.size / 1024).toFixed(1)}{" "}
-                                  KB)
-                                </span>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => handleRemoveFile(index)}
-                                >
-                                  ×
-                                </Button>
-                              </div>
-                              {file.type.startsWith("image/") && (
-                                <div className="relative w-full h-48 border rounded-md overflow-hidden bg-gray-50">
-                                  <img
-                                    src={URL.createObjectURL(file)}
-                                    alt={`Preview ${index + 1}`}
-                                    className="w-full h-full object-contain"
-                                  />
-                                </div>
-                              )}
+                          <div className="flex items-center gap-2 p-2 bg-green-50 border border-green-200 rounded-md">
+                            <Paperclip className="h-4 w-4 text-green-600" />
+                            <span className="text-sm text-green-800 flex-1">
+                              {selectedFile.name} (
+                              {(selectedFile.size / 1024).toFixed(1)} KB)
+                            </span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setSelectedFile(null);
+                                const input =
+                                  document.getElementById("attachments");
+                                if (input) input.value = "";
+                              }}
+                            >
+                              ×
+                            </Button>
+                          </div>
+                          {selectedFile.type.startsWith("image/") && (
+                            <div className="relative w-full h-48 border rounded-md overflow-hidden bg-gray-50">
+                              <img
+                                src={URL.createObjectURL(selectedFile)}
+                                alt={`Preview`}
+                                className="w-full h-full object-contain"
+                              />
                             </div>
-                          ))}
+                          )}
                         </div>
                       )}
                       <p className="text-xs text-gray-500">
-                        JPEG only, max 5MB per file, multiple files allowed
+                        JPEG only, max 5MB
                       </p>
                     </div>
                   </div>

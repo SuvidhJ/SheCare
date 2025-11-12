@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
+import { resolveAttachmentUrl, downloadBlobUrl } from "@/lib/utils";
 import { getToken } from "@/lib/auth";
 import { toast } from "sonner";
 import RequireAuth from "@/components/guard/RequireAuth";
@@ -49,13 +50,11 @@ export default function ComplaintDetailPage({ params }) {
   const [loading, setLoading] = useState(true);
   const [selectedFile, setSelectedFile] = useState(null);
   const token = typeof window !== "undefined" ? getToken() : null;
-  // Derive UI priority; timeline can imply high priority via urgent review
   const [uiPriority, setUiPriority] = useState("medium");
 
   useEffect(() => {
     if (!token || !complaintId) return;
 
-    // Try to fetch single complaint first, fall back to list if not available
     api(`/admin/complaints/${complaintId}`, { method: "GET" }, token)
       .then((data) => {
         setComplaint(data);
@@ -64,7 +63,6 @@ export default function ComplaintDetailPage({ params }) {
         setLoading(false);
       })
       .catch((firstError) => {
-        // If single complaint fetch fails, try to get from list
         api(`/admin/complaints`, { method: "GET" }, token)
           .then((response) => {
             const complaints = response?.data || response || [];
@@ -86,18 +84,15 @@ export default function ComplaintDetailPage({ params }) {
           });
       });
 
-    // Fetch timeline
     api(`/complaints/${complaintId}/timeline`, { method: "GET" }, token)
       .then((entries) => {
         if (Array.isArray(entries)) setTimeline(entries);
       })
       .catch((e) => {
-        // Timeline fetch failed - this might be expected if timeline doesn't exist yet
         console.warn("Timeline fetch failed:", e);
       });
   }, [complaintId, token]);
 
-  // Infer high priority from timeline messages even if backend doesn't persist it
   useEffect(() => {
     const impliedHigh = timeline.some((t) => {
       const text = (t?.message || t?.content || "").toString();
@@ -108,23 +103,56 @@ export default function ComplaintDetailPage({ params }) {
   }, [timeline, complaint, newPriority]);
 
   const handleSendMessage = () => {
-    if (!newMessage.trim()) return;
-
     if (!token) return;
-    api(
-      `/complaints/${complaintId}/timeline`,
-      {
-        method: "POST",
-        body: JSON.stringify({ message: newMessage }),
-      },
-      token
-    )
-      .then((entry) => {
+    const baseText = newMessage.trim();
+
+    const send = async (message) => {
+      try {
+        const entry = await api(
+          `/complaints/${complaintId}/timeline`,
+          {
+            method: "POST",
+            body: JSON.stringify({ message }),
+          },
+          token
+        );
         setTimeline((prev) => [...prev, entry]);
         setNewMessage("");
+        setSelectedFile(null);
+        const el = document.getElementById(fileInputId);
+        if (el) el.value = "";
         toast.success("Response sent");
-      })
-      .catch((e) => toast.error(e?.message || "Failed to send response"));
+      } catch (e) {
+        toast.error(e?.message || "Failed to send response");
+      }
+    };
+
+    if (selectedFile) {
+      // Include file as base64 in the message, similar to student flow
+      const file = selectedFile;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = reader.result;
+        const metaParts = [];
+        if (file.type) metaParts.push(`type=${file.type}`);
+        if (file.size) metaParts.push(`size=${file.size}B`);
+        const meta = metaParts.length ? ` [${metaParts.join(", ")}]` : "";
+        const attachmentLine = `📎 Attachment: ${file.name}${meta}|||${dataUrl}`;
+        const message = baseText
+          ? `${baseText}\n\n${attachmentLine}`
+          : attachmentLine;
+        send(message);
+      };
+      reader.onerror = () => {
+        toast.error("Failed to read attachment");
+      };
+      reader.readAsDataURL(file);
+    } else if (baseText) {
+      // Text-only message
+      send(baseText);
+    } else {
+      toast.error("Type a message or attach a file");
+    }
   };
 
   const handleStatusChange = (status) => {
@@ -140,7 +168,6 @@ export default function ComplaintDetailPage({ params }) {
     )
       .then(async () => {
         toast.success("Status updated");
-        // Ensure timeline reflects the change
         try {
           const entry = await api(
             `/complaints/${complaintId}/timeline`,
@@ -151,9 +178,7 @@ export default function ComplaintDetailPage({ params }) {
             token
           );
           setTimeline((prev) => [...prev, entry]);
-        } catch (_) {
-          // ignore timeline errors to avoid blocking UI
-        }
+        } catch (_) {}
       })
       .catch((e) => toast.error(e?.message || "Failed to update status"));
   };
@@ -161,7 +186,6 @@ export default function ComplaintDetailPage({ params }) {
   const handlePriorityChange = (priority) => {
     setNewPriority(priority);
     if (!token) return;
-    // Record priority change in timeline (no dedicated API available)
     api(
       `/complaints/${complaintId}/timeline`,
       {
@@ -247,11 +271,12 @@ export default function ComplaintDetailPage({ params }) {
   };
 
   const onAttachmentView = (att) => {
-    if (att?.url) {
-      window.open(att.url, "_blank");
-    } else {
-      toast.error("No attachment URL available");
-    }
+    const url = resolveAttachmentUrl(
+      att?.fileurl || att?.url,
+      att?.filePath || att?.path
+    );
+    if (url) window.open(url, "_blank");
+    else toast.error("No attachment URL available");
   };
 
   const fileInputId = "admin-attach-input";
@@ -262,29 +287,25 @@ export default function ComplaintDetailPage({ params }) {
   const handleFileSelected = async (e) => {
     const file = e.target?.files?.[0];
     if (!file) return;
-    setSelectedFile(file);
-    if (!token) return;
-    // Backend has no attachment storage; just note the filename in the timeline
-    try {
-      const meta = [];
-      if (file.type) meta.push(`type=${file.type}`);
-      if (file.size) meta.push(`size=${file.size}B`);
-      const suffix = meta.length ? ` [${meta.join(", ")}]` : "";
-      const entry = await api(
-        `/complaints/${complaintId}/timeline`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            message: `Attachment noted: ${file.name}${suffix}`,
-          }),
-        },
-        token
-      );
-      setTimeline((prev) => [...prev, entry]);
-      toast.success("Attachment noted in timeline");
-    } catch (e2) {
-      toast.error(e2?.message || "Failed to note attachment");
+
+    // Validate file size (max 5MB)
+    const maxSize = 5 * 1024 * 1024;
+    if (file.size > maxSize) {
+      toast.error("File size must be less than 5MB");
+      e.target.value = "";
+      return;
     }
+
+    // Validate file type - JPEG/JPG only
+    const allowedTypes = ["image/jpeg", "image/jpg"];
+    if (!allowedTypes.includes(file.type)) {
+      toast.error("Only JPEG/JPG files are allowed");
+      e.target.value = "";
+      return;
+    }
+    // Store file to be sent with the message
+    setSelectedFile(file);
+    toast.info("Attachment ready to send");
   };
 
   const formatDate = (dateString) => {
@@ -413,30 +434,97 @@ export default function ComplaintDetailPage({ params }) {
                         <h3 className="text-sm font-medium text-foreground mb-2">
                           Attachments
                         </h3>
-                        <div className="space-y-2">
-                          {complaint.attachments.map((attachment, index) => (
-                            <div
-                              key={attachment.id || `attachment-${index}`}
-                              className="flex items-center gap-2 p-2 rounded-md border border-gray-200 bg-gray-50"
-                            >
-                              <Paperclip className="h-4 w-4 text-gray-500" />
-                              <div className="flex-1 min-w-0">
-                                <p className="text-sm font-medium text-foreground truncate">
-                                  {attachment.name}
-                                </p>
-                                <p className="text-xs text-gray-500">
-                                  {attachment.size}
-                                </p>
-                              </div>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => onAttachmentView(attachment)}
+                        <div className="space-y-3">
+                          {complaint.attachments.map((attachment, index) => {
+                            const url = resolveAttachmentUrl(
+                              attachment.fileurl ||
+                                attachment.fileUrl ||
+                                attachment.url,
+                              attachment.filePath || attachment.path
+                            );
+                            const isImage =
+                              (
+                                attachment.filename ||
+                                attachment.name ||
+                                ""
+                              ).match(/\.(jpe?g)$/i) ||
+                              (
+                                attachment.fileurl ||
+                                attachment.fileUrl ||
+                                attachment.url ||
+                                ""
+                              ).match(/image\//);
+                            return (
+                              <div
+                                key={attachment.id || `attachment-${index}`}
+                                className="p-3 rounded-lg border-2 border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-800"
                               >
-                                View
-                              </Button>
-                            </div>
-                          ))}
+                                <div className="flex items-center justify-between gap-3">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <Paperclip className="h-4 w-4 text-indigo-600" />
+                                    <p className="text-sm font-medium text-foreground truncate">
+                                      {attachment.filename ||
+                                        attachment.name ||
+                                        "Attachment"}
+                                    </p>
+                                    {attachment.size && (
+                                      <span className="text-xs text-muted-foreground">
+                                        {attachment.size}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex gap-2">
+                                    {url && (
+                                      <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() =>
+                                          window.open(url, "_blank")
+                                        }
+                                      >
+                                        Open
+                                      </Button>
+                                    )}
+                                    {url && (
+                                      <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        onClick={async () => {
+                                          try {
+                                            await downloadBlobUrl(
+                                              url,
+                                              attachment.filename ||
+                                                attachment.name
+                                            );
+                                            toast.success("Downloaded");
+                                          } catch (err) {
+                                            toast.error(
+                                              err?.message || "Download failed"
+                                            );
+                                          }
+                                        }}
+                                      >
+                                        Download
+                                      </Button>
+                                    )}
+                                  </div>
+                                </div>
+                                {url && isImage && (
+                                  <div className="mt-3 rounded-md overflow-hidden border border-gray-200 dark:border-gray-700">
+                                    <img
+                                      src={url}
+                                      alt={
+                                        attachment.filename ||
+                                        attachment.name ||
+                                        "Image"
+                                      }
+                                      className="w-full max-h-96 object-contain"
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                     )}
@@ -515,9 +603,117 @@ export default function ComplaintDetailPage({ params }) {
                                 </div>
                               </div>
                               <div className="pl-8">
-                                <p className="text-sm text-gray-700 whitespace-pre-line">
-                                  {item.content ?? item.message}
-                                </p>
+                                {(() => {
+                                  const message = item.content ?? item.message;
+                                  // Parse new format with base64 preview
+                                  const attachmentMatch = message?.match(
+                                    /📎 Attachment: (.+?) \[type=(.+?), size=(\d+)B\]\|\|\|(.+)/
+                                  );
+                                  // Old format without base64
+                                  const oldAttachmentMatch =
+                                    !attachmentMatch &&
+                                    message?.match(
+                                      /📎 Attachment: (.+?) \[type=(.+?), size=(\d+)B\]/
+                                    );
+
+                                  if (attachmentMatch) {
+                                    const [
+                                      _,
+                                      filename,
+                                      fileType,
+                                      fileSize,
+                                      base64Data,
+                                    ] = attachmentMatch;
+                                    const fileSizeKB = (
+                                      parseInt(fileSize) / 1024
+                                    ).toFixed(1);
+                                    const isImage =
+                                      fileType.startsWith("image/");
+                                    return (
+                                      <div className="space-y-2">
+                                        <div className="flex items-center gap-2 p-3 bg-indigo-50 dark:bg-indigo-950 border-2 border-indigo-200 dark:border-indigo-800 rounded-xl">
+                                          <Paperclip className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                                          <span className="text-sm text-indigo-800 dark:text-indigo-300 flex-1 font-medium">
+                                            {filename} ({fileSizeKB} KB)
+                                          </span>
+                                        </div>
+                                        {isImage ? (
+                                          <div className="relative w-full border-2 border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden bg-gray-50 dark:bg-gray-800">
+                                            <img
+                                              src={base64Data}
+                                              alt={filename}
+                                              className="w-full max-h-96 object-contain"
+                                            />
+                                          </div>
+                                        ) : (
+                                          <div className="flex gap-2">
+                                            <Button
+                                              variant="outline"
+                                              size="sm"
+                                              onClick={() =>
+                                                window.open(
+                                                  base64Data,
+                                                  "_blank"
+                                                )
+                                              }
+                                            >
+                                              Open
+                                            </Button>
+                                            <Button
+                                              variant="secondary"
+                                              size="sm"
+                                              onClick={async () => {
+                                                try {
+                                                  await downloadBlobUrl(
+                                                    base64Data,
+                                                    filename
+                                                  );
+                                                  toast.success("Downloaded");
+                                                } catch (err) {
+                                                  toast.error(
+                                                    err?.message ||
+                                                      "Download failed"
+                                                  );
+                                                }
+                                              }}
+                                            >
+                                              Download
+                                            </Button>
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  }
+
+                                  if (oldAttachmentMatch) {
+                                    const [_, filename, fileType, fileSize] =
+                                      oldAttachmentMatch;
+                                    const fileSizeKB = (
+                                      parseInt(fileSize) / 1024
+                                    ).toFixed(1);
+                                    return (
+                                      <div className="space-y-2">
+                                        <div className="flex items-center gap-2 p-3 bg-gray-50 dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-xl">
+                                          <Paperclip className="h-4 w-4 text-gray-600" />
+                                          <span className="text-sm text-foreground flex-1 font-medium">
+                                            {filename} ({fileSizeKB} KB)
+                                          </span>
+                                        </div>
+                                        <p className="text-xs text-muted-foreground">
+                                          Attachment available in complaint
+                                          files or previous messages.
+                                        </p>
+                                      </div>
+                                    );
+                                  }
+
+                                  // Fallback plain text
+                                  return (
+                                    <p className="text-sm text-gray-700 whitespace-pre-line">
+                                      {message}
+                                    </p>
+                                  );
+                                })()}
                               </div>
                             </div>
                           )}
@@ -536,6 +732,7 @@ export default function ComplaintDetailPage({ params }) {
                         <input
                           id={fileInputId}
                           type="file"
+                          accept="image/jpeg,image/jpg"
                           className="hidden"
                           onChange={handleFileSelected}
                         />

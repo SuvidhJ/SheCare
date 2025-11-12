@@ -20,6 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
+import { resolveAttachmentUrl, downloadBlobUrl } from "@/lib/utils";
 import { getToken } from "@/lib/auth";
 import { toast } from "sonner";
 import RequireAuth from "@/components/guard/RequireAuth";
@@ -246,42 +247,102 @@ export default function StudentApologyDetailPage({ params }) {
                           Attachments ({apology.attachments.length})
                         </h3>
                         <div className="space-y-2">
-                          {apology.attachments.map((attachment, index) => (
-                            <div
-                              key={attachment.id || `attachment-${index}`}
-                              className="flex items-center gap-3 p-3 rounded-lg border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 hover:border-indigo-300 dark:hover:border-indigo-700 transition-all hover:shadow-md"
-                            >
-                              <div className="h-10 w-10 rounded-lg bg-indigo-100 dark:bg-indigo-900 flex items-center justify-center flex-shrink-0">
-                                <Paperclip className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                <p className="text-sm font-medium text-foreground truncate">
-                                  {attachment.name ||
-                                    attachment.filename ||
-                                    "Attachment"}
-                                </p>
-                                {attachment.size && (
-                                  <p className="text-xs text-muted-foreground">
-                                    {attachment.size}
-                                  </p>
+                          {apology.attachments.map((attachment, index) => {
+                            const url = resolveAttachmentUrl(
+                              attachment.fileurl || attachment.fileUrl,
+                              attachment.filePath ||
+                                attachment.path ||
+                                attachment.url
+                            );
+                            const isImage = (
+                              attachment.filename ||
+                              attachment.name ||
+                              ""
+                            ).match(/\.(jpe?g|png|gif|webp)$/i);
+
+                            return (
+                              <div
+                                key={attachment.id || `attachment-${index}`}
+                                className="flex flex-col gap-3 p-3 rounded-lg border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 hover:border-indigo-300 dark:hover:border-indigo-700 transition-all hover:shadow-md"
+                              >
+                                <div className="flex items-center gap-3">
+                                  <div className="h-10 w-10 rounded-lg bg-indigo-100 dark:bg-indigo-900 flex items-center justify-center flex-shrink-0">
+                                    <Paperclip className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+                                  </div>
+                                  <div className="flex-1 min-w-0">
+                                    <p className="text-sm font-medium text-foreground truncate">
+                                      {attachment.filename ||
+                                        attachment.name ||
+                                        "Attachment"}
+                                    </p>
+                                    {attachment.size && (
+                                      <p className="text-xs text-muted-foreground">
+                                        {attachment.size}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <div className="flex gap-2">
+                                    {url && (
+                                      <Button
+                                        variant="outline"
+                                        size="sm"
+                                        className="border-indigo-200 hover:bg-indigo-50 dark:border-indigo-800 dark:hover:bg-indigo-950"
+                                        onClick={() =>
+                                          window.open(url, "_blank")
+                                        }
+                                      >
+                                        Open
+                                      </Button>
+                                    )}
+                                    {url && (
+                                      <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        onClick={async () => {
+                                          try {
+                                            await downloadBlobUrl(
+                                              url,
+                                              attachment.filename ||
+                                                attachment.name
+                                            );
+                                            toast.success("Downloaded");
+                                          } catch (err) {
+                                            toast.error(
+                                              err?.message || "Download failed"
+                                            );
+                                          }
+                                        }}
+                                      >
+                                        Download
+                                      </Button>
+                                    )}
+                                    {!url && (
+                                      <Button
+                                        variant="outline"
+                                        size="sm"
+                                        disabled
+                                      >
+                                        Unavailable
+                                      </Button>
+                                    )}
+                                  </div>
+                                </div>
+                                {url && isImage && (
+                                  <div className="relative w-full border-2 border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden bg-background">
+                                    <img
+                                      src={url}
+                                      alt={
+                                        attachment.filename ||
+                                        attachment.name ||
+                                        "Image"
+                                      }
+                                      className="w-full max-h-96 object-contain"
+                                    />
+                                  </div>
                                 )}
                               </div>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="border-indigo-200 hover:bg-indigo-50 dark:border-indigo-800 dark:hover:bg-indigo-950"
-                                onClick={() => {
-                                  if (attachment.url) {
-                                    window.open(attachment.url, "_blank");
-                                  } else {
-                                    toast.info("Attachment URL not available");
-                                  }
-                                }}
-                              >
-                                View
-                              </Button>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     )}

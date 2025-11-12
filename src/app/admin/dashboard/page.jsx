@@ -175,13 +175,8 @@ function AdminDashboardInner() {
     }
   }, [userRole, router]);
 
-  // TODO: API - Fetch admin profile from /api/profile
-  useEffect(() => {
-    if (!token) return;
-    // api("/profile", { method: "GET" }, token)
-    //   .then((data) => setAdminProfile(data))
-    //   .catch(() => {});
-  }, [token]);
+  // No admin profile endpoint available; keep placeholders
+  // If an endpoint is added later, wire it here.
 
   // Fetch metrics
   useEffect(() => {
@@ -308,6 +303,11 @@ function AdminDashboardInner() {
       } catch (err) {
         console.error("Failed to load apologies:", err);
         setApologies([]);
+        // Only show toast on first load or if it's not a 500 error (backend issue)
+        const errorMsg = err instanceof Error ? err.message : String(err);
+        if (!errorMsg.includes("500")) {
+          toast.error("Failed to load apologies. Please try again later.");
+        }
       } finally {
         setLoadingApologies(false);
       }

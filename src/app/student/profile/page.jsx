@@ -34,30 +34,43 @@ function StudentProfileInner() {
     room: "",
     block: "",
     floor: "",
-    course: "",
     year: "",
     avatar: "/avatars/student.svg",
   });
   const [loadingProfile, setLoadingProfile] = useState(false);
 
-  // Fetch student profile from /student/profile
+  // Fetch student profile from unified /profile endpoint
   useEffect(() => {
     if (!token) return;
     setLoadingProfile(true);
-    api("/student/profile", { method: "GET" }, token)
+    api("/profile", { method: "GET" }, token)
       .then((data) => {
+        const roomNo = data.roomNo || data.room_no || data.room || "";
+        let block = "";
+        let floor = "";
+        if (roomNo) {
+          block = roomNo.charAt(0).toUpperCase();
+          const digits = roomNo.replace(/\D/g, "");
+          if (digits.length > 2) floor = digits.slice(0, -2);
+        }
         setStudentInfo({
-          name: data.name || "Student",
-          id: data.studentIdentifier || data.id || "",
-          room: data.roomNo || data.room_no || data.room || "",
-          block: data.block || data.hostel || "",
-          floor: data.floor || "",
-          course: data.course || "",
+          name: data.name || data.user?.name || "Student",
+          id:
+            data.studentIdentifier ||
+            data.studentId ||
+            data.student_id ||
+            data.id ||
+            "",
+          room: roomNo,
+          block,
+          floor,
           year: data.year || "",
           avatar: data.avatar || "/avatars/student.svg",
         });
       })
-      .catch(() => {})
+      .catch((err) => {
+        console.error("Failed to load student profile:", err);
+      })
       .finally(() => setLoadingProfile(false));
   }, [token]);
 
@@ -107,10 +120,12 @@ function StudentProfileInner() {
               </Avatar>
               <div>
                 <CardTitle className="text-2xl">{studentInfo.name}</CardTitle>
-                <CardDescription>{studentInfo.course}</CardDescription>
+                <CardDescription>{studentInfo.id}</CardDescription>
                 <div className="mt-2 flex gap-2">
                   <Badge variant="outline">Student</Badge>
-                  <Badge variant="outline">{studentInfo.year}</Badge>
+                  {studentInfo.year && (
+                    <Badge variant="outline">{studentInfo.year}</Badge>
+                  )}
                 </div>
               </div>
             </CardHeader>
@@ -122,17 +137,15 @@ function StudentProfileInner() {
                 </div>
                 <div>
                   <p className="text-sm text-gray-600">Room</p>
-                  <p className="font-medium">
-                    {studentInfo.room}, {studentInfo.block}
-                  </p>
+                  <p className="font-medium">{studentInfo.room}</p>
+                </div>
+                <div>
+                  <p className="text-sm text-gray-600">Block</p>
+                  <p className="font-medium">{studentInfo.block}</p>
                 </div>
                 <div>
                   <p className="text-sm text-gray-600">Floor</p>
                   <p className="font-medium">{studentInfo.floor}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-600">Course</p>
-                  <p className="font-medium">{studentInfo.course}</p>
                 </div>
               </div>
             </CardContent>

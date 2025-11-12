@@ -24,6 +24,14 @@ import { setAuth } from "@/lib/auth";
 import type { LoginResponse } from "@/types/api";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import {
+  validateEmailForRole,
+  getRoleName,
+  getDashboardRoute,
+  getRoleFromUrlParam,
+  getRoleUrlParam,
+} from "@/lib/roles";
+import type { Role } from "@/lib/roles";
+import {
   Sparkles,
   Users,
   CheckCircle,
@@ -52,7 +60,7 @@ function LoginContent() {
   const searchParams = useSearchParams();
   const pathname = usePathname();
 
-  const [role, setRole] = useState("student");
+  const [role, setRole] = useState<Role>("student");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -60,12 +68,12 @@ function LoginContent() {
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    // Map URL role to internal role: 'warden' -> 'admin', keep 'student' as-is; accept legacy 'admin'
+    // Map URL role to internal role using centralized utility
     const roleParam = searchParams.get("role");
-    if (roleParam === "warden" || roleParam === "admin") {
-      setRole("admin");
-    } else if (roleParam === "student") {
-      setRole("student");
+    const mappedRole = getRoleFromUrlParam(roleParam);
+
+    if (mappedRole) {
+      setRole(mappedRole);
     } else if (!roleParam) {
       // Ensure the role is always visible in URL; default to student
       const qp = new URLSearchParams(searchParams.toString());
@@ -74,10 +82,10 @@ function LoginContent() {
     }
   }, [searchParams, pathname, router]);
 
-  const syncRoleToUrl = (nextRole: "student" | "admin") => {
+  const syncRoleToUrl = (nextRole: Role) => {
     setRole(nextRole);
     const qp = new URLSearchParams(searchParams.toString());
-    qp.set("role", nextRole === "admin" ? "warden" : "student");
+    qp.set("role", getRoleUrlParam(nextRole));
     router.replace(`${pathname}?${qp.toString()}`, { scroll: false });
   };
 
@@ -86,6 +94,14 @@ function LoginContent() {
     const fieldErrors: Record<string, string> = {};
     if (!email.trim()) fieldErrors.email = "Email is required";
     if (!password.trim()) fieldErrors.password = "Password is required";
+
+    // Validate email domain matches selected role using centralized utility
+    if (email.trim() && !validateEmailForRole(email.trim(), role)) {
+      fieldErrors.email = `${getRoleName(role)} login requires ${
+        role === "admin" ? "@hostel.com" : "@uni.com"
+      } email`;
+    }
+
     setErrors(fieldErrors);
     if (Object.keys(fieldErrors).length > 0) return;
     setIsLoading(true);
@@ -101,18 +117,24 @@ function LoginContent() {
         throw new Error("Login succeeded but no token returned by server");
       }
 
+      // CRITICAL: Verify the backend-returned role matches the login page selection
+      if (role !== userRole) {
+        throw new Error(
+          `Access denied. You are trying to login as ${getRoleName(
+            role
+          )} but your account is registered as ${getRoleName(
+            userRole as Role
+          )}. Please use the correct login option.`
+        );
+      }
+
       setAuth(token, userRole);
 
-      toast.success(
-        `Welcome back, ${userRole === "admin" ? "Warden" : "Student"}!`,
-        {
-          description: "You've been successfully logged in",
-        }
-      );
+      toast.success(`Welcome back, ${getRoleName(userRole as Role)}!`, {
+        description: "You've been successfully logged in",
+      });
 
-      router.push(
-        userRole === "admin" ? "/admin/dashboard" : "/student/dashboard"
-      );
+      router.push(getDashboardRoute(userRole as Role));
     } catch (error) {
       const msg =
         error instanceof Error

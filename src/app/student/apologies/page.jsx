@@ -131,15 +131,10 @@ function StudentApologiesInner() {
       return;
     }
 
-    // Validate file type - PDF or images
-    const allowedTypes = [
-      "image/jpeg",
-      "image/jpg",
-      "image/png",
-      "application/pdf",
-    ];
+    // Validate file type - JPEG/JPG only
+    const allowedTypes = ["image/jpeg", "image/jpg"];
     if (!allowedTypes.includes(file.type)) {
-      toast.error("Only JPG, PNG, and PDF files are allowed");
+      toast.error("Only JPEG/JPG files are allowed");
       e.target.value = "";
       return;
     }
@@ -152,24 +147,25 @@ function StudentApologiesInner() {
     if (!token) return;
 
     try {
-      // TODO: API - Backend should auto-associate with authenticated user
+      // Build multipart/form-data (same as complaints)
+      const fd = new FormData();
+      fd.append("type", form.type);
+      fd.append("message", form.message);
+      if (form.description) {
+        fd.append("description", form.description);
+      }
+      if (selectedFile) {
+        fd.append("attachments", selectedFile);
+      }
+
       await api(
         "/student/apologies",
         {
           method: "POST",
-          body: JSON.stringify({
-            type: form.type,
-            message: form.message,
-            description: form.description || undefined,
-          }),
+          body: fd,
         },
         token
       );
-
-      if (selectedFile) {
-        console.log("TODO: Upload apology file to backend:", selectedFile.name);
-        // TODO: Implement file upload endpoint when available
-      }
 
       toast.success("Apology letter submitted successfully");
       setNewOpen(false);
@@ -265,7 +261,7 @@ function StudentApologiesInner() {
                         <Input
                           id="attachment"
                           type="file"
-                          accept="image/jpeg,image/jpg,image/png,application/pdf"
+                          accept="image/jpeg,image/jpg"
                           onChange={handleFileChange}
                           aria-label="Upload apology document"
                         />
